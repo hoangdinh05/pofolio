@@ -83,6 +83,7 @@ export class InteractivePoints
         this.playerPosition = uniform(vec2())
         this.backColor = uniform(color('#251f2b'))
         this.frontColor = uniform(color('#ffffff'))
+        this.heartbeatColor = uniform(color('#ff2f5b'))
 
         // Debug
         if(this.game.debug.active)
@@ -297,6 +298,7 @@ export class InteractivePoints
         const threshold = uniform(0)
         const lineThickness = uniform(0.150)
         const lineOffset = uniform(0.175)
+        const heartbeat = uniform(0)
 
         diamondMaterial.outputNode = Fn(() =>
         {
@@ -311,7 +313,7 @@ export class InteractivePoints
             distance.greaterThan(threshold).discard()
 
             // Fogged back color
-            const foggedBackColor = this.game.fog.strength.mix(this.backColor, this.game.fog.color)
+            const foggedBackColor = this.game.fog.strength.mix(mix(this.backColor, this.heartbeatColor, heartbeat), this.game.fog.color)
 
             // Final color
             const finalColor = mix(foggedBackColor, this.frontColor, line)
@@ -343,12 +345,21 @@ export class InteractivePoints
         item.materials = materials
         this.items.push(item)
 
+        // From 0 (rest) to 1 (peak), only while concealed so that the label stays readable
+        item.setHeartbeat = (value) =>
+        {
+            const strength = item.state === InteractivePoints.STATE_CONCEALED ? value : 0
+            heartbeat.value = strength
+            diamond.scale.setScalar(1 + strength * 0.5)
+        }
+
         /**
          * Cursor
          */
         item.intersect = this.game.rayCursor.addIntersect({
             active: false,
             shape: new THREE.Sphere(newPosition, 0.75),
+            extraShapes: [ label ], // Clickable while visible
             onClick: () =>
             {
                 if(item.state !== InteractivePoints.STATE_HIDDEN)

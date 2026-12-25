@@ -50,6 +50,9 @@ export class Pointer
             this.current.y = _event.clientY
             this.upcoming.x = _event.clientX
             this.upcoming.y = _event.clientY
+
+            // Update now, otherwise a quick click fits between two frames and gets lost
+            this.update()
         })
 
         addEventListener('mouseup', (_event) =>
@@ -57,6 +60,9 @@ export class Pointer
             _event.preventDefault()
 
             this.upcomingDown = false
+
+            // Update now, because browsers only allow opening a page during the event itself
+            this.update()
         })
 
         this.element.addEventListener('touchmove', (_event) =>
@@ -106,6 +112,8 @@ export class Pointer
             this.current.y = y
             this.upcoming.x = x
             this.upcoming.y = y
+
+            this.update()
         }, { passive: true })
 
         this.element.addEventListener('touchend', (_event) =>
@@ -116,6 +124,8 @@ export class Pointer
 
             if(this.upcomingTouches.length === 0 || this.upcomingTouches.length === 1)
                 this.upcomingDown = false
+
+            this.update()
         })
 
         this.element.addEventListener('contextmenu', (_event) =>

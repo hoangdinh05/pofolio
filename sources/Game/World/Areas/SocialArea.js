@@ -6,6 +6,8 @@ import { InstancedGroup } from '../../InstancedGroup.js'
 import { Area } from './Area.js'
 import { View } from '../../View.js'
 import { createSocialIconGeometry } from '../../Geometries/SocialIconGeometry.js'
+import { MeshDefaultMaterial } from '../../Materials/MeshDefaultMaterial.js'
+import { mix, texture, uniform, vec4 } from 'three/tsl'
 
 export class SocialArea extends Area
 {
@@ -25,6 +27,7 @@ export class SocialArea extends Area
         }
 
         this.setLinks()
+        this.setHeartbeat()
         this.setFans()
         this.setOnlyFans()
         this.setStatue()
@@ -51,7 +54,19 @@ export class SocialArea extends Area
         // Templates
         const pedestalTemplate = this.references.items.get('pedestal')[0]
         pedestalTemplate.removeFromParent()
-        const iconMaterial = this.game.materials.getFromName('palette')
+
+        // Palette material with the heartbeat color on top
+        this.links = {}
+        this.links.items = []
+        this.links.heartbeat = uniform(0)
+
+        const iconMaterial = new MeshDefaultMaterial({
+            colorNode: mix(texture(this.game.resources.paletteTexture).rgb, this.game.interactivePoints.heartbeatColor, this.links.heartbeat.mul(0.75))
+        })
+
+        // Glow whatever the light is, otherwise the icons stay dark at night
+        const litOutput = iconMaterial.outputNode
+        iconMaterial.outputNode = vec4(mix(litOutput.rgb, this.game.interactivePoints.heartbeatColor, this.links.heartbeat.mul(0.36)), litOutput.a)
 
         let i = 0
 
@@ -82,7 +97,7 @@ export class SocialArea extends Area
             const iconPosition = pedestalPosition.clone()
             iconPosition.y = pedestalTop + iconSize.y * 0.5
 
-            this.game.objects.add(
+            const icon = this.game.objects.add(
                 {
                     model: new THREE.Mesh(iconGeometry, iconMaterial),
                     updateMaterials: false,
@@ -98,7 +113,7 @@ export class SocialArea extends Area
             // Interactive point
             const position = new THREE.Vector3(place.point[0], 1, place.point[1])
 
-            this.game.interactivePoints.create(
+            const interactivePoint = this.game.interactivePoints.create(
                 position,
                 link.name,
                 place.point[0] > place.position[0] ? InteractivePoints.ALIGN_LEFT : InteractivePoints.ALIGN_RIGHT,
@@ -106,7 +121,7 @@ export class SocialArea extends Area
                 () =>
                 {
                     if(link.url)
-                        window.open(link.url, '_blank', 'noopener')
+                        this.openLink(link.url)
                     else
                         this.game.notifications.showComingSoon(link.name)
                 },
@@ -123,9 +138,58 @@ export class SocialArea extends Area
                     this.game.inputs.interactiveButtons.removeItems(['interact'])
                 }
             )
+
+            // The icon and its pedestal are clickable too
+            interactivePoint.intersect.extraShapes.push(new THREE.Box3(
+                new THREE.Vector3(pedestalPosition.x - 0.6, 0, pedestalPosition.z - 0.6),
+                new THREE.Vector3(pedestalPosition.x + 0.6, pedestalTop + iconSize.y, pedestalPosition.z + 0.6)
+            ))
+
+            this.links.items.push({ icon: icon.visual.object3D, interactivePoint })
             
             i++
         }
+    }
+
+    // Two close beats, then a rest
+    getHeartbeat(time)
+    {
+        const duration = 1.4
+        const progress = (time % duration) / duration
+        const beat = (center, width) => Math.exp(- Math.pow((progress - center) / width, 2))
+
+        return Math.min(1, beat(0.12, 0.06) + beat(0.34, 0.07) * 0.65)
+    }
+
+    setHeartbeat()
+    {
+        // Some visitors ask their device for less motion
+        if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+            return
+
+        this.game.ticker.events.on('tick', () =>
+        {
+            const heartbeat = this.getHeartbeat(this.game.ticker.elapsed)
+
+            this.links.heartbeat.value = heartbeat
+
+            for(const link of this.links.items)
+            {
+                link.icon.scale.setScalar(1 + heartbeat * 0.14)
+                link.interactivePoint.setHeartbeat(heartbeat)
+            }
+        }, 10)
+    }
+
+    openLink(url)
+    {
+        const newTab = window.open(url, '_blank')
+
+        // New tab blocked by the browser => same tab
+        if(newTab)
+            newTab.opener = null
+        else
+            window.location.href = url
     }
 
     setFans()

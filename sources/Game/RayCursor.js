@@ -19,7 +19,7 @@ export class RayCursor
 
     addIntersect(description)
     {
-        const intersect = { ...description }
+        const intersect = { extraShapes: [], ...description }
         intersect.isIntersecting = false
         intersect.isDown = false
 
@@ -52,6 +52,52 @@ export class RayCursor
     removeIntersect(intersect)
     {
         this.intersects = this.intersects.filter(_intersect => _intersect !== intersect)
+    }
+
+    // Distance to the shape or null
+    testShape(shape)
+    {
+        if(shape instanceof THREE.Mesh)
+        {
+            if(!shape.visible)
+                return null
+
+            return this.raycaster.intersectObject(shape, false)[0]?.distance ?? null
+        }
+
+        const method = shape instanceof THREE.Box3 ? 'intersectBox' : 'intersectSphere'
+        const point = this.raycaster.ray[method](shape, new THREE.Vector3())
+
+        return point ? point.distanceTo(this.raycaster.ray.origin) : null
+    }
+
+    // Extra shapes only count when no main shape is hit, and only the closest one of the first group having a hit
+    getExtraIntersect(intersects)
+    {
+        const groupsCount = Math.max(0, ...intersects.map(intersect => intersect.extraShapes.length))
+
+        for(let i = 0; i < groupsCount; i++)
+        {
+            let closest = null
+            let closestDistance = Infinity
+
+            for(const intersect of intersects)
+            {
+                const shape = intersect.extraShapes[i]
+                const distance = shape ? this.testShape(shape) : null
+
+                if(distance !== null && distance < closestDistance)
+                {
+                    closest = intersect
+                    closestDistance = distance
+                }
+            }
+
+            if(closest)
+                return closest
+        }
+
+        return null
     }
 
     testIntersects(actionTrigger)
@@ -97,7 +143,9 @@ export class RayCursor
                 )
                 this.raycaster.setFromCamera(ndcPointer, this.game.view.camera)
 
-                // Each intersect
+                // Main shapes
+                const hits = new Set()
+
                 for(const intersect of intersects)
                 {
                     let isIntersecting = false
@@ -110,6 +158,24 @@ export class RayCursor
                         isIntersecting = this.raycaster.ray.intersectsPlane(intersect.shape)
                     if(intersect.shape instanceof THREE.Mesh)
                         isIntersecting = this.raycaster.intersectObject(intersect.shape).length
+
+                    if(isIntersecting)
+                        hits.add(intersect)
+                }
+
+                // Extra shapes
+                if(hits.size === 0)
+                {
+                    const extraIntersect = this.getExtraIntersect(intersects)
+
+                    if(extraIntersect)
+                        hits.add(extraIntersect)
+                }
+
+                // Each intersect
+                for(const intersect of intersects)
+                {
+                    const isIntersecting = hits.has(intersect)
 
                     // Intersect status changed
                     if(isIntersecting !== intersect.isIntersecting)
